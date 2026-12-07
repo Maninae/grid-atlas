@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grid Atlas — composite export</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/charts.css">
+<style>
+  /* Export-only framing: a fixed-width portrait card stack for the
+     r/dataisbeautiful share image. Mirrors the live site's card markup so
+     the charts render identically; only the outer layout is bespoke. */
+  body { margin: 0; background: var(--paper); }
+  #shot {
+    width: 900px;
+    box-sizing: border-box;
+    padding: 34px 34px 26px;
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  /* The cards normally size via the .cards grid; here they're plain blocks. */
+  #shot .card { width: 100%; box-sizing: border-box; }
+  #shot .card-mix { display: flex; flex-direction: column; }
+  #shot #mix-waffle { display: flex; gap: 34px; align-items: flex-start; flex-wrap: nowrap; }
+  #shot #mix-waffle .waffle-grid { flex: 0 0 360px; max-width: 360px; }
+  #shot #mix-waffle .waffle-legend { flex: 1 1 auto; max-width: 340px; }
+  #shot .card-sentence { font-size: 18px; line-height: 1.5; }
+  #shot-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 4px 6px 0;
+    color: var(--ink-soft);
+    font-family: var(--font-ui);
+    font-size: 14.5px;
+  }
+  #shot-footer .brand {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink);
+    font-size: 16px;
+  }
+  #shot-footer .brand span { color: var(--accent); }
+  #shot-footer .src { font-family: var(--font-mono); font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="shot">
+  <section class="card card-mix">
+    <h3>What makes America's electricity</h3>
+    <p class="card-note">100 squares = all of it. <span class="tag" id="mix-year"></span></p>
+    <div id="mix-waffle"></div>
+    <p class="card-sentence" id="mix-sentence"></p>
+  </section>
+
+  <section class="card card-trend">
+    <h3>25 years of change</h3>
+    <p class="card-note" id="trend-title"></p>
+    <div id="trend-chart" class="chart"></div>
+    <p class="card-sentence" id="trend-sentence"></p>
+  </section>
+
+  <div id="shot-footer">
+    <span class="brand">Grid<span>Atlas</span> · maninae.github.io/grid-atlas</span>
+    <span class="src">Source: U.S. EIA · EPA eGRID · 2001–2025</span>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script type="module">
+  import { renderWaffle } from "./js/charts/waffle.js";
+  import { renderStackedArea } from "./js/charts/area.js";
+  import { mixSentence, trendSentence } from "./js/format.js";
+  import { dominantFuel, cleanShare, FUELS } from "./js/meta.js";
+
+  const TREND_ORDER = ["coal", "oil", "gas", "other", "biomass", "geothermal",
+    "nuclear", "hydro", "wind", "solar"];
+
+  // Mirror region.js deriveFacts() so the US trend caption matches the site.
+  function argmax(o) { return Object.entries(o).reduce((a, b) => b[1] > a[1] ? b : a)[0]; }
+  function deriveFacts(trend) {
+    const first = {}, last = {};
+    for (const [cat, vals] of Object.entries(trend.series)) {
+      first[cat] = vals[0];
+      last[cat] = vals.at(-1);
+    }
+    const cleanOf = (row) => Object.entries(row)
+      .reduce((s, [f, v]) => s + (FUELS[f] && FUELS[f].clean ? v : 0), 0);
+    return {
+      leaderThen: { year: trend.years[0], fuel: argmax(first), share: first[argmax(first)] },
+      leaderNow: { year: trend.years.at(-1), fuel: argmax(last), share: last[argmax(last)] },
+      cleanThen: cleanOf(first), cleanNow: cleanOf(last),
+    };
+  }
+
+  const states = await fetch("data/states.json").then((r) => r.json());
+  const us = states.US;
+
+  // ---- waffle (2025 national mix) ----
+  renderWaffle(document.getElementById("mix-waffle"), us.mix);
+  document.getElementById("mix-year").textContent = `${us.mixYear} data`;
+  document.getElementById("mix-sentence").textContent = mixSentence(us.mix, "the United States");
+
+  // ---- 25-year stacked area ----
+  renderStackedArea(document.getElementById("trend-chart"), {
+    xs: us.trend.years, series: us.trend.series, order: TREND_ORDER, maxH: 360,
+  });
+  document.getElementById("trend-title").textContent =
+    `The United States, ${us.trend.years[0]} → ${us.trend.years.at(-1)}`;
+  document.getElementById("trend-sentence").textContent =
+    trendSentence(deriveFacts(us.trend), "the United States");
+
+  // Signal readiness for the screenshot harness after fonts settle.
+  await (document.fonts ? document.fonts.ready : Promise.resolve());
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.body.setAttribute("data-ready", "1");
+  }));
+</script>
+</body>
+</html>
